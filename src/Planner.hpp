@@ -19,7 +19,19 @@ struct Box {
     bool target;
 };
 
-enum class Role { Fill, Shadow, Highlight, Backdrop };
+// Layered Modern role set
+enum class Role {
+    OuterTrim,     // Neon outer borders / rim strips
+    CornerBracket, // Modern corner brackets / caps
+    InnerBevel,    // Nested inner outline / border inset
+    Pattern,       // Inner geometric details / crosses / diagonal cuts
+    Stud,          // Micro rivets / dots on outer corners
+    LedgeAccent,   // Minimal modern ledge spikes / tech bits on top
+    HangAccent,    // Hanging rods / cables / details underneath
+    GlowRim,       // Soft neon glow strips on exposed edges
+    AirDetail,     // Floating modern diamonds / arrows / tiny dots
+    Backdrop       // Distant vertical geometric pillars / bars
+};
 
 struct Piece {
     Role role;
@@ -29,24 +41,37 @@ struct Piece {
     float scaleX;
     float scaleY;
     bool blending;
+    float surface;
 };
 
-struct ModernPalette {
-    int fillId = 211;       // flat square/block fill
-    int shadowId = 211;     // offset drop-shadow slab
-    int highlightId = 468;  // thin edge/rim strip
-    int barId = 468;        // geometric BG bar/panel
+struct ModernPreset {
+    int outerTrimId = 468;      // thin rim line
+    int cornerId = 468;         // corner bracket line
+    int innerBevelId = 468;     // inset line
+    int patternId = 17;         // cross / tech detail
+    int studId = 16;            // micro dot / rivet
+    int ledgeId = 18;           // small modern top accent
+    int hangId = 41;            // thin cable / hanging bit
+    int glowId = 505;           // neon edge glow
+    int airId = 52;             // modern floating diamond / arrow
+    int backdropId = 468;       // vertical BG bar
 };
 
 struct Options {
-    ModernPalette palette;
-    bool fill = true;
-    bool shadow = true;
-    bool highlight = true;
+    ModernPreset palette;
+    bool outerTrim = true;
+    bool cornerBrackets = true;
+    bool innerBevel = true;
+    bool patterns = true;
+    bool studs = true;
+    bool ledgeAccents = true;
+    bool hangAccents = true;
+    bool edgeGlow = true;
+    bool airDetail = true;
     bool backdrop = true;
-    int density = 35;       // controls BG bar spacing & accent cadence (0..100)
+    int density = 65;
     int seed = 1;
-    int maxObjects = 4000;
+    int maxObjects = 5000;
 };
 
 using ExistingKey = std::tuple<int, int, int, int>;
@@ -57,11 +82,11 @@ inline ExistingKey makeKey(int id, float x, float y, float rotation) {
     return { id, static_cast<int>(std::lround(x)), static_cast<int>(std::lround(y)), rot };
 }
 
-inline ModernPalette paletteByName(std::string const& name) {
-    if (name == "Neon")     return { 211, 211, 1752, 468 };
-    if (name == "Monolith") return { 211, 211, 468,  211 };
-    if (name == "Minimal")  return { 211, 211, 468,  468 };
-    return { 211, 211, 1752, 468 }; // Modern (default)
+inline ModernPreset paletteByName(std::string const& name) {
+    if (name == "Neon")     return { 468, 468, 468, 17, 16, 18, 41, 505, 52, 468 };
+    if (name == "Monolith") return { 468, 468, 468, 15, 16, 18, 41, 505, 52, 468 };
+    if (name == "Minimal")  return { 468, 468, 468, 16, 16, 18, 41, 505, 52, 468 };
+    return { 468, 468, 468, 17, 16, 18, 41, 505, 52, 468 }; // Modern (default)
 }
 
 namespace detail {
@@ -131,46 +156,110 @@ inline std::vector<Piece> plan(
     auto hasSolid = [&](int i, int j) { return solid.count(cellKey(i, j)) > 0; };
     auto isFree = [&](int i, int j) { return j >= 0 && !occupied.count(cellKey(i, j)); };
 
-    auto push = [&](Role role, int id, float x, float y, float rot, float sx, float sy, bool blend) {
+    auto push = [&](Role role, int id, float x, float y, float rot, float sx, float sy, bool blend, float surface = 0.f) {
         if (full() || id <= 0) return;
         auto key = makeKey(id, x, y, rot);
         if (seen.count(key)) return;
         seen.insert(key);
-        out.push_back({ role, id, x, y, rot, sx, sy, blend });
+        out.push_back({ role, id, x, y, rot, sx, sy, blend, surface });
     };
 
-    // 1. Solid inner fill + drop shadow for connected block clusters
+    auto const density = static_cast<std::uint32_t>(std::clamp(opt.density, 0, 100));
+
+    // 1. Structural multi-layer block decoration
     for (auto [i, j] : targets) {
         float cx = i * CELL + CELL / 2.f;
         float cy = j * CELL + CELL / 2.f;
 
-        if (opt.fill) {
-            push(Role::Fill, opt.palette.fillId, cx, cy, 0.f, 0.96f, 0.96f, false);
+        bool topOpen = !hasSolid(i, j + 1);
+        bool botOpen = (j > 0) && !hasSolid(i, j - 1);
+        bool leftOpen = !hasSolid(i - 1, j);
+        bool rightOpen = !hasSolid(i + 1, j);
+
+        auto n = noise(opt.seed, i, j, 42);
+
+        // A. Inner geometric pattern / tech cuts inside block
+        if (opt.patterns) {
+            push(Role::Pattern, opt.palette.patternId, cx, cy, 0.f, 0.5f, 0.5f, true);
+            if (n % 100 < density) {
+                push(Role::Pattern, opt.palette.patternId, cx - 7.f, cy - 7.f, 45.f, 0.25f, 0.25f, true);
+                push(Role::Pattern, opt.palette.patternId, cx + 7.f, cy + 7.f, 45.f, 0.25f, 0.25f, true);
+            }
         }
 
-        if (opt.shadow && !hasSolid(i, j - 1) && j > 0) {
-            push(Role::Shadow, opt.palette.shadowId, cx + 4.f, cy - 6.f, 0.f, 0.95f, 0.92f, false);
+        // B. Inner nested border / dual-rim inset
+        if (opt.innerBevel) {
+            push(Role::InnerBevel, opt.palette.innerBevelId, cx, cy, 0.f, 0.72f, 0.72f, true);
+        }
+
+        // C. Outer neonatal edge trims on exposed sides
+        if (opt.outerTrim) {
+            if (topOpen)   push(Role::OuterTrim, opt.palette.outerTrimId, cx, cy + 13.5f, 0.f,   1.f, 0.4f, true);
+            if (botOpen)   push(Role::OuterTrim, opt.palette.outerTrimId, cx, cy - 13.5f, 180.f, 1.f, 0.4f, true);
+            if (leftOpen)  push(Role::OuterTrim, opt.palette.outerTrimId, cx - 13.5f, cy, 270.f, 1.f, 0.4f, true);
+            if (rightOpen) push(Role::OuterTrim, opt.palette.outerTrimId, cx + 13.5f, cy, 90.f,  1.f, 0.4f, true);
+        }
+
+        // D. Outer Edge Glow for authentic modern neon vibe
+        if (opt.edgeGlow) {
+            if (topOpen)   push(Role::GlowRim, opt.palette.glowId, cx, cy + 14.f, 0.f,   1.1f, 0.5f, true);
+            if (botOpen)   push(Role::GlowRim, opt.palette.glowId, cx, cy - 14.f, 180.f, 1.1f, 0.5f, true);
+            if (leftOpen)  push(Role::GlowRim, opt.palette.glowId, cx - 14.f, cy, 270.f, 1.1f, 0.5f, true);
+            if (rightOpen) push(Role::GlowRim, opt.palette.glowId, cx + 14.f, cy, 90.f,  1.1f, 0.5f, true);
+        }
+
+        // E. Corner brackets & rivets at outer exposed corners
+        if (opt.cornerBrackets) {
+            if (topOpen && leftOpen)  push(Role::CornerBracket, opt.palette.cornerId, cx - 11.f, cy + 11.f, 315.f, 0.45f, 0.45f, true);
+            if (topOpen && rightOpen) push(Role::CornerBracket, opt.palette.cornerId, cx + 11.f, cy + 11.f, 45.f,  0.45f, 0.45f, true);
+            if (botOpen && leftOpen)  push(Role::CornerBracket, opt.palette.cornerId, cx - 11.f, cy - 11.f, 225.f, 0.45f, 0.45f, true);
+            if (botOpen && rightOpen) push(Role::CornerBracket, opt.palette.cornerId, cx + 11.f, cy - 11.f, 135.f, 0.45f, 0.45f, true);
+        }
+
+        if (opt.studs) {
+            if (topOpen && leftOpen)  push(Role::Stud, opt.palette.studId, cx - 11.f, cy + 11.f, 0.f, 0.4f, 0.4f, true);
+            if (topOpen && rightOpen) push(Role::Stud, opt.palette.studId, cx + 11.f, cy + 11.f, 0.f, 0.4f, 0.4f, true);
+            if (botOpen && leftOpen)  push(Role::Stud, opt.palette.studId, cx - 11.f, cy - 11.f, 0.f, 0.4f, 0.4f, true);
+            if (botOpen && rightOpen) push(Role::Stud, opt.palette.studId, cx + 11.f, cy - 11.f, 0.f, 0.4f, 0.4f, true);
+        }
+
+        // F. Ledge Top Accents
+        if (opt.ledgeAccents && topOpen && (n % 100 < density) && isFree(i, j + 1)) {
+            float surface = (j + 1) * CELL;
+            push(Role::LedgeAccent, opt.palette.ledgeId, cx, surface + 4.f, 0.f, 0.5f, 0.5f, true, surface);
+            occupied.insert(cellKey(i, j + 1));
+        }
+
+        // G. Underhang / Hanging details
+        if (opt.hangAccents && botOpen && ((n >> 2) % 100 < (density / 2u)) && isFree(i, j - 1)) {
+            float surface = j * CELL;
+            push(Role::HangAccent, opt.palette.hangId, cx, surface - 5.f, 180.f, 0.55f, 0.55f, true, surface);
+            occupied.insert(cellKey(i, j - 1));
         }
     }
 
-    // 2. Crisp modern edge highlights (top/outer bevels, skipping buried shared seams)
-    if (opt.highlight) {
-        for (auto [i, j] : targets) {
-            float cx = i * CELL + CELL / 2.f;
-            float cy = j * CELL + CELL / 2.f;
+    // 2. Air / Ambient particles & floating geometric shapes
+    if (opt.airDetail && density > 0 && !targets.empty()) {
+        int minI = targets.front().first, maxI = targets.back().first;
+        int maxJ = 0;
+        for (auto [i, j] : targets) maxJ = std::max(maxJ, j);
 
-            bool topOpen = !hasSolid(i, j + 1);
-            bool leftOpen = !hasSolid(i - 1, j);
-            bool rightOpen = !hasSolid(i + 1, j);
+        for (int i = minI - 2; i <= maxI + 2 && !full(); i += 3) {
+            for (int j = 1; j <= maxJ + 4 && !full(); j += 3) {
+                if (solid.count(cellKey(i, j))) continue;
+                auto n = noise(opt.seed, i, j, 99);
+                if (n % 100 >= (density / 2u)) continue;
 
-            if (topOpen)   push(Role::Highlight, opt.palette.highlightId, cx, cy + 13.5f, 0.f,   1.f, 0.45f, true);
-            if (leftOpen)  push(Role::Highlight, opt.palette.highlightId, cx - 13.5f, cy, 270.f, 0.6f, 0.35f, true);
-            if (rightOpen) push(Role::Highlight, opt.palette.highlightId, cx + 13.5f, cy, 90.f,  0.6f, 0.35f, true);
+                float cx = i * CELL + CELL / 2.f + static_cast<float>((n % 7) - 3) * 3.f;
+                float cy = j * CELL + CELL / 2.f + static_cast<float>(((n >> 3) % 7) - 3) * 3.f;
+
+                float scale = 0.35f + static_cast<float>((n >> 6) % 3) * 0.12f;
+                push(Role::AirDetail, opt.palette.airId, cx, cy, static_cast<float>((n >> 4) % 4) * 45.f, scale, scale, true);
+            }
         }
     }
 
-    // 3. Geometric modern backdrop panels/bars in open spans
-    auto const density = static_cast<std::uint32_t>(std::clamp(opt.density, 0, 100));
+    // 3. Modern architectural backdrop / vertical pillars
     if (opt.backdrop && density > 0 && !targets.empty()) {
         int minI = targets.front().first, maxI = targets.back().first;
         int minJ = targets.front().second, maxJ = minJ;
@@ -179,18 +268,16 @@ inline std::vector<Piece> plan(
             maxJ = std::max(maxJ, j);
         }
 
-        int stepX = density >= 70 ? 4 : (density >= 35 ? 6 : 8);
-        for (int i = minI; i <= maxI && !full(); i += stepX) {
-            auto n = noise(opt.seed, i, maxJ, 7);
-            if ((n % 100) >= std::max<std::uint32_t>(20u, density)) continue;
+        int stepX = density >= 70 ? 3 : 5;
+        for (int i = minI - 3; i <= maxI + 3 && !full(); i += stepX) {
+            auto n = noise(opt.seed, i, maxJ, 101);
+            if (n % 100 >= density) continue;
 
-            int baseJ = std::max(1, minJ);
-            float x = i * CELL + CELL * 1.5f;
-            float y = (baseJ + 2) * CELL + static_cast<float>(n % 3) * CELL;
-            if (!isFree(i, baseJ + 2)) continue;
+            float x = i * CELL + CELL / 2.f;
+            float y = (minJ + maxJ) * CELL / 2.f;
 
-            float barHeight = 2.5f + static_cast<float>((n >> 5) % 4);
-            push(Role::Backdrop, opt.palette.barId, x, y, 90.f, barHeight, 0.55f, true);
+            float barHeight = 2.0f + static_cast<float>((n >> 4) % 4) * 1.5f;
+            push(Role::Backdrop, opt.palette.backdropId, x, y, 90.f, barHeight, 0.45f, true);
         }
     }
 
