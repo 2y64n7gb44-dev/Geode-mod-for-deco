@@ -15,14 +15,12 @@ using namespace geode::prelude;
 
 namespace {
 
-// The editor draws level y = 0 (the ground) at this height.
 constexpr float GROUND_OFFSET = 90.f;
 
 int setting(char const* key) {
-    return static_cast<int>(Mod::get()->getSettingValue<int64_t>(key));
+    return Mod::get()->getSettingValue<int>(key);
 }
 
-// "15, 16,17" -> {15, 16, 17}. Anything that is not a positive number is skipped.
 std::vector<int> parseIds(std::string const& text) {
     std::vector<int> ids;
     int value = 0;
@@ -56,6 +54,7 @@ autodeco::Options readOptions() {
     custom("custom-background", opt.style.background);
 
     opt.outlines = Mod::get()->getSettingValue<bool>("outlines");
+    opt.outlineCornersOnly = Mod::get()->getSettingValue<bool>("outline-corners-only");
     opt.background = Mod::get()->getSettingValue<bool>("background");
     opt.outlineId = setting("outline-id");
     opt.density = setting("density");
@@ -72,6 +71,11 @@ std::string objectString(autodeco::Piece const& p) {
             zLayer = 5;  // T1, above the blocks
             zOrder = 2;
             break;
+        case autodeco::Role::Accent:
+            color = setting("detail-color");
+            zLayer = 2;  // behind Top/Hanging
+            zOrder = 0;
+            break;
         case autodeco::Role::Top:
         case autodeco::Role::Hanging:
             color = setting("detail-color");
@@ -80,13 +84,11 @@ std::string objectString(autodeco::Piece const& p) {
             break;
         case autodeco::Role::Background:
             color = setting("background-color");
-            zLayer = -3;  // B4, far back
+            zLayer = -3; // B4, far back
             zOrder = 0;
             break;
     }
 
-    // 1 id, 2 x, 3 y, 6 rotation, 20 editor layer, 21 color, 24 z layer,
-    // 25 z order, 32 scale, 64 don't fade, 67 don't enter, 121 no touch
     return fmt::format(
         "1,{},2,{:.2f},3,{:.2f},6,{:.0f},20,{},21,{},24,{},25,{},32,{:.2f},64,1,67,1,121,1;",
         p.id, p.x, p.y, p.rotation, setting("editor-layer"), color, zLayer, zOrder, p.scale
@@ -97,11 +99,11 @@ void notify(std::string const& text, NotificationIcon icon) {
     Notification::create(text, icon)->show();
 }
 
-}  // namespace
+} // namespace
 
 class $modify(DecoEditorUI, EditorUI) {
     struct Fields {
-        std::vector<Ref<GameObject>> made;  // what this editor session added
+        std::vector<Ref<GameObject>> made;
     };
 
     bool init(LevelEditorLayer* editorLayer) {
@@ -146,7 +148,6 @@ class $modify(DecoEditorUI, EditorUI) {
         this->deselectAll();
         int removed = 0;
         for (auto& object : made) {
-            // skip anything you already deleted by hand
             if (m_editorLayer->m_objects->containsObject(object.data())) {
                 m_editorLayer->removeObject(object.data(), true);
                 ++removed;
@@ -196,17 +197,17 @@ class $modify(DecoEditorUI, EditorUI) {
             if (!created || created->count() == 0) continue;
             auto object = static_cast<GameObject*>(created->objectAtIndex(0));
 
-            // Safety net: never leave anything behind that could change gameplay.
             if (object->m_objectType != GameObjectType::Decoration) {
                 m_editorLayer->removeObject(object, true);
                 ++rejected;
                 continue;
             }
 
-            // Stand the sprite on its ledge, or hang it flush underneath.
-            if (piece.role == autodeco::Role::Top || piece.role == autodeco::Role::Hanging) {
+            if (piece.role == autodeco::Role::Top
+                || piece.role == autodeco::Role::Hanging
+                || piece.role == autodeco::Role::Accent) {
                 float half = object->getContentSize().height * std::abs(object->getScaleY()) / 2.f;
-                float direction = piece.role == autodeco::Role::Top ? 1.f : -1.f;
+                float direction = piece.role == autodeco::Role::Hanging ? -1.f : 1.f;
                 float wanted = piece.surface + GROUND_OFFSET + direction * half;
                 float delta = wanted - object->getPositionY();
                 if (half > 0.f && std::abs(delta) <= 60.f) {
@@ -231,7 +232,6 @@ class $modify(DecoEditorUI, EditorUI) {
     }
 };
 
-// Hide the buttons while playtesting so you can't decorate mid-run.
 class $modify(DecoLevelEditorLayer, LevelEditorLayer) {
     void setDecoMenuVisible(bool visible) {
         if (!m_editorUI) return;
