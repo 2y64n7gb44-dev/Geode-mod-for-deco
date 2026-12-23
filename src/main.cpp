@@ -4,7 +4,6 @@
 #include <Geode/ui/GeodeUI.hpp>
 
 #include <cmath>
-#include <cstdlib>
 #include <set>
 #include <string>
 #include <vector>
@@ -21,42 +20,23 @@ int setting(char const* key) {
     return Mod::get()->getSettingValue<int>(key);
 }
 
-std::vector<int> parseIds(std::string const& text) {
-    std::vector<int> ids;
-    int value = 0;
-    bool valid = true;
-    for (char c : text + ",") {
-        if (c >= '0' && c <= '9') {
-            if (value < 100000) value = value * 10 + (c - '0');
-        }
-        else if (c == ',') {
-            if (valid && value > 0) ids.push_back(value);
-            value = 0;
-            valid = true;
-        }
-        else if (c != ' ') {
-            valid = false;
-        }
-    }
-    return ids;
-}
-
 autodeco::Options readOptions() {
     autodeco::Options opt;
-    opt.style = autodeco::styleByName(Mod::get()->getSettingValue<std::string>("style"));
+    opt.palette = autodeco::paletteByName(Mod::get()->getSettingValue<std::string>("style"));
 
-    auto custom = [](char const* key, std::vector<int>& target) {
-        auto ids = parseIds(Mod::get()->getSettingValue<std::string>(key));
-        if (!ids.empty()) target = ids;
+    auto overrideId = [](char const* key, int& target) {
+        int val = setting(key);
+        if (val > 0) target = val;
     };
-    custom("custom-top", opt.style.top);
-    custom("custom-hanging", opt.style.hanging);
-    custom("custom-background", opt.style.background);
+    overrideId("fill-id", opt.palette.fillId);
+    overrideId("shadow-id", opt.palette.shadowId);
+    overrideId("highlight-id", opt.palette.highlightId);
+    overrideId("backdrop-id", opt.palette.barId);
 
-    opt.outlines = Mod::get()->getSettingValue<bool>("outlines");
-    opt.outlineCornersOnly = Mod::get()->getSettingValue<bool>("outline-corners-only");
-    opt.background = Mod::get()->getSettingValue<bool>("background");
-    opt.outlineId = setting("outline-id");
+    opt.fill = Mod::get()->getSettingValue<bool>("fill");
+    opt.shadow = Mod::get()->getSettingValue<bool>("shadow");
+    opt.highlight = Mod::get()->getSettingValue<bool>("highlight");
+    opt.backdrop = Mod::get()->getSettingValue<bool>("backdrop");
     opt.density = setting("density");
     opt.seed = setting("seed");
     opt.maxObjects = setting("max-objects");
@@ -66,32 +46,34 @@ autodeco::Options readOptions() {
 std::string objectString(autodeco::Piece const& p) {
     int color = 0, zLayer = 0, zOrder = 0;
     switch (p.role) {
-        case autodeco::Role::Outline:
-            color = setting("outline-color");
-            zLayer = 5;  // T1, above the blocks
-            zOrder = 2;
-            break;
-        case autodeco::Role::Accent:
-            color = setting("detail-color");
-            zLayer = 2;  // behind Top/Hanging
+        case autodeco::Role::Backdrop:
+            color = setting("backdrop-color");
+            zLayer = -3; // B4
             zOrder = 0;
             break;
-        case autodeco::Role::Top:
-        case autodeco::Role::Hanging:
-            color = setting("detail-color");
+        case autodeco::Role::Shadow:
+            color = setting("shadow-color");
+            zLayer = 2;  // B2
+            zOrder = 0;
+            break;
+        case autodeco::Role::Fill:
+            color = setting("fill-color");
             zLayer = 3;  // B1
-            zOrder = 1;
-            break;
-        case autodeco::Role::Background:
-            color = setting("background-color");
-            zLayer = -3; // B4, far back
             zOrder = 0;
+            break;
+        case autodeco::Role::Highlight:
+            color = setting("highlight-color");
+            zLayer = 5;  // T1
+            zOrder = 2;
             break;
     }
 
+    // 1 id, 2 x, 3 y, 6 rot, 20 editor layer, 21 color, 24 zLayer, 25 zOrder,
+    // 64 don't fade, 67 don't enter, 96 blending, 121 no touch, 128/129 scale X/Y
     return fmt::format(
-        "1,{},2,{:.2f},3,{:.2f},6,{:.0f},20,{},21,{},24,{},25,{},32,{:.2f},64,1,67,1,121,1;",
-        p.id, p.x, p.y, p.rotation, setting("editor-layer"), color, zLayer, zOrder, p.scale
+        "1,{},2,{:.2f},3,{:.2f},6,{:.0f},20,{},21,{},24,{},25,{},64,1,67,1,96,{},121,1,128,{:.2f},129,{:.2f};",
+        p.id, p.x, p.y, p.rotation, setting("editor-layer"), color, zLayer, zOrder,
+        p.blending ? 1 : 0, p.scaleX, p.scaleY
     );
 }
 
@@ -203,18 +185,6 @@ class $modify(DecoEditorUI, EditorUI) {
                 continue;
             }
 
-            if (piece.role == autodeco::Role::Top
-                || piece.role == autodeco::Role::Hanging
-                || piece.role == autodeco::Role::Accent) {
-                float half = object->getContentSize().height * std::abs(object->getScaleY()) / 2.f;
-                float direction = piece.role == autodeco::Role::Hanging ? -1.f : 1.f;
-                float wanted = piece.surface + GROUND_OFFSET + direction * half;
-                float delta = wanted - object->getPositionY();
-                if (half > 0.f && std::abs(delta) <= 60.f) {
-                    this->moveObject(object, { 0.f, delta });
-                }
-            }
-
             m_fields->made.push_back(object);
             ++added;
         }
@@ -227,7 +197,7 @@ class $modify(DecoEditorUI, EditorUI) {
             );
         }
         else {
-            notify(fmt::format("Added {} decoration objects", added), NotificationIcon::Success);
+            notify(fmt::format("Added {} modern decoration objects", added), NotificationIcon::Success);
         }
     }
 };
