@@ -19,6 +19,7 @@
             "one-of": ["Tech", "Cave", "Sky", "Clean"]
         },
         "outlines": { "name": "Block Outlines", "type": "bool", "default": true },
+        "outline-corners-only": { "name": "Outlines: Corners Only", "type": "bool", "default": false },
         "background": { "name": "Background Objects", "type": "bool", "default": true },
         "density": { "name": "Detail Density (%)", "type": "int", "default": 35, "min": 0, "max": 100 },
         "seed": { "name": "Random Seed", "description": "Change for a different layout of details.", "type": "int", "default": 1, "min": 0, "max": 99999 },
