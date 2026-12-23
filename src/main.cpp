@@ -68,8 +68,6 @@ std::string objectString(autodeco::Piece const& p) {
             break;
     }
 
-    // 1 id, 2 x, 3 y, 6 rot, 20 editor layer, 21 color, 24 zLayer, 25 zOrder,
-    // 64 don't fade, 67 don't enter, 96 blending, 121 no touch, 128/129 scale X/Y
     return fmt::format(
         "1,{},2,{:.2f},3,{:.2f},6,{:.0f},20,{},21,{},24,{},25,{},64,1,67,1,96,{},121,1,128,{:.2f},129,{:.2f};",
         p.id, p.x, p.y, p.rotation, setting("editor-layer"), color, zLayer, zOrder,
