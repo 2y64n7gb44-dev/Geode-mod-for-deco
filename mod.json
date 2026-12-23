@@ -10,27 +10,29 @@
     "name": "Auto Decorator",
     "version": "v1.0.0",
     "developer": "YourName",
-    "description": "One-button decoration for your levels in the editor.",
+    "description": "Modern layered block fills, shadows, highlights, and backdrop bars.",
     "settings": {
         "style": {
-            "name": "Style",
+            "name": "Modern Preset",
             "type": "string",
-            "default": "Tech",
-            "one-of": ["Tech", "Cave", "Sky", "Clean"]
+            "default": "Modern",
+            "one-of": ["Modern", "Neon", "Monolith", "Minimal"]
         },
-        "outlines": { "name": "Block Outlines", "type": "bool", "default": true },
-        "outline-corners-only": { "name": "Outlines: Corners Only", "type": "bool", "default": false },
-        "background": { "name": "Background Objects", "type": "bool", "default": true },
-        "density": { "name": "Detail Density (%)", "type": "int", "default": 35, "min": 0, "max": 100 },
-        "seed": { "name": "Random Seed", "description": "Change for a different layout of details.", "type": "int", "default": 1, "min": 0, "max": 99999 },
-        "editor-layer": { "name": "Editor Layer", "description": "Decoration goes on this editor layer.", "type": "int", "default": 50, "min": 0, "max": 999 },
-        "outline-color": { "name": "Outline Color Channel", "type": "int", "default": 1011, "min": 1, "max": 1012 },
-        "detail-color": { "name": "Detail Color Channel", "type": "int", "default": 1004, "min": 1, "max": 1012 },
-        "background-color": { "name": "Background Color Channel", "type": "int", "default": 1007, "min": 1, "max": 1012 },
-        "max-objects": { "name": "Max Objects Per Click", "type": "int", "default": 3000, "min": 100, "max": 20000 },
-        "outline-id": { "name": "Outline Object ID", "type": "int", "default": 468, "min": 1, "max": 9999 },
-        "custom-top": { "name": "Custom Ledge IDs", "description": "Comma separated. Blank uses the style.", "type": "string", "default": "" },
-        "custom-hanging": { "name": "Custom Hanging IDs", "description": "Comma separated. Blank uses the style.", "type": "string", "default": "" },
-        "custom-background": { "name": "Custom Background IDs", "description": "Comma separated. Blank uses the style.", "type": "string", "default": "" }
+        "fill": { "name": "Inner Fill", "type": "bool", "default": true },
+        "shadow": { "name": "Drop Shadow", "type": "bool", "default": true },
+        "highlight": { "name": "Rim Highlights", "type": "bool", "default": true },
+        "backdrop": { "name": "Backdrop Bars", "type": "bool", "default": true },
+        "density": { "name": "Backdrop Density (%)", "type": "int", "default": 35, "min": 0, "max": 100 },
+        "seed": { "name": "Random Seed", "type": "int", "default": 1, "min": 0, "max": 99999 },
+        "editor-layer": { "name": "Editor Layer", "type": "int", "default": 50, "min": 0, "max": 999 },
+        "fill-color": { "name": "Fill Color Channel", "type": "int", "default": 1004, "min": 1, "max": 1012 },
+        "shadow-color": { "name": "Shadow Color Channel", "type": "int", "default": 1007, "min": 1, "max": 1012 },
+        "highlight-color": { "name": "Highlight Color Channel", "type": "int", "default": 1011, "min": 1, "max": 1012 },
+        "backdrop-color": { "name": "Backdrop Color Channel", "type": "int", "default": 1007, "min": 1, "max": 1012 },
+        "fill-id": { "name": "Fill Object ID (0 = Preset)", "type": "int", "default": 0, "min": 0, "max": 9999 },
+        "shadow-id": { "name": "Shadow Object ID (0 = Preset)", "type": "int", "default": 0, "min": 0, "max": 9999 },
+        "highlight-id": { "name": "Highlight Object ID (0 = Preset)", "type": "int", "default": 0, "min": 0, "max": 9999 },
+        "backdrop-id": { "name": "Backdrop Object ID (0 = Preset)", "type": "int", "default": 0, "min": 0, "max": 9999 },
+        "max-objects": { "name": "Max Objects Per Click", "type": "int", "default": 3000, "min": 100, "max": 20000 }
     }
 }
