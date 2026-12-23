@@ -28,15 +28,28 @@ autodeco::Options readOptions() {
         int val = setting(key);
         if (val > 0) target = val;
     };
-    overrideId("fill-id", opt.palette.fillId);
-    overrideId("shadow-id", opt.palette.shadowId);
-    overrideId("highlight-id", opt.palette.highlightId);
-    overrideId("backdrop-id", opt.palette.barId);
+    overrideId("trim-id", opt.palette.outerTrimId);
+    overrideId("corner-id", opt.palette.cornerId);
+    overrideId("bevel-id", opt.palette.innerBevelId);
+    overrideId("pattern-id", opt.palette.patternId);
+    overrideId("stud-id", opt.palette.studId);
+    overrideId("ledge-id", opt.palette.ledgeId);
+    overrideId("hang-id", opt.palette.hangId);
+    overrideId("glow-id", opt.palette.glowId);
+    overrideId("air-id", opt.palette.airId);
+    overrideId("backdrop-id", opt.palette.backdropId);
 
-    opt.fill = Mod::get()->getSettingValue<bool>("fill");
-    opt.shadow = Mod::get()->getSettingValue<bool>("shadow");
-    opt.highlight = Mod::get()->getSettingValue<bool>("highlight");
+    opt.outerTrim = Mod::get()->getSettingValue<bool>("outer-trim");
+    opt.cornerBrackets = Mod::get()->getSettingValue<bool>("corner-brackets");
+    opt.innerBevel = Mod::get()->getSettingValue<bool>("inner-bevel");
+    opt.patterns = Mod::get()->getSettingValue<bool>("patterns");
+    opt.studs = Mod::get()->getSettingValue<bool>("studs");
+    opt.ledgeAccents = Mod::get()->getSettingValue<bool>("ledge-accents");
+    opt.hangAccents = Mod::get()->getSettingValue<bool>("hang-accents");
+    opt.edgeGlow = Mod::get()->getSettingValue<bool>("edge-glow");
+    opt.airDetail = Mod::get()->getSettingValue<bool>("air-detail");
     opt.backdrop = Mod::get()->getSettingValue<bool>("backdrop");
+
     opt.density = setting("density");
     opt.seed = setting("seed");
     opt.maxObjects = setting("max-objects");
@@ -48,22 +61,52 @@ std::string objectString(autodeco::Piece const& p) {
     switch (p.role) {
         case autodeco::Role::Backdrop:
             color = setting("backdrop-color");
-            zLayer = -3; // B4
+            zLayer = -3; // B4, far background
             zOrder = 0;
             break;
-        case autodeco::Role::Shadow:
-            color = setting("shadow-color");
-            zLayer = 2;  // B2
+        case autodeco::Role::AirDetail:
+            color = setting("glow-color");
+            zLayer = -1; // B2
+            zOrder = 1;
+            break;
+        case autodeco::Role::Pattern:
+            color = setting("detail-color");
+            zLayer = 2;  // B1
             zOrder = 0;
             break;
-        case autodeco::Role::Fill:
-            color = setting("fill-color");
-            zLayer = 3;  // B1
-            zOrder = 0;
+        case autodeco::Role::InnerBevel:
+            color = setting("detail-color");
+            zLayer = 2;  // B1
+            zOrder = 1;
             break;
-        case autodeco::Role::Highlight:
-            color = setting("highlight-color");
+        case autodeco::Role::OuterTrim:
+            color = setting("trim-color");
             zLayer = 5;  // T1
+            zOrder = 2;
+            break;
+        case autodeco::Role::CornerBracket:
+            color = setting("trim-color");
+            zLayer = 5;  // T1
+            zOrder = 3;
+            break;
+        case autodeco::Role::Stud:
+            color = setting("trim-color");
+            zLayer = 5;  // T1
+            zOrder = 4;
+            break;
+        case autodeco::Role::GlowRim:
+            color = setting("glow-color");
+            zLayer = 4;  // T1 glow layer
+            zOrder = 1;
+            break;
+        case autodeco::Role::LedgeAccent:
+            color = setting("detail-color");
+            zLayer = 3;  // B1
+            zOrder = 2;
+            break;
+        case autodeco::Role::HangAccent:
+            color = setting("detail-color");
+            zLayer = 3;  // B1
             zOrder = 2;
             break;
     }
@@ -181,6 +224,16 @@ class $modify(DecoEditorUI, EditorUI) {
                 m_editorLayer->removeObject(object, true);
                 ++rejected;
                 continue;
+            }
+
+            if (piece.role == autodeco::Role::LedgeAccent || piece.role == autodeco::Role::HangAccent) {
+                float half = object->getContentSize().height * std::abs(object->getScaleY()) / 2.f;
+                float direction = piece.role == autodeco::Role::HangAccent ? -1.f : 1.f;
+                float wanted = piece.surface + GROUND_OFFSET + direction * half;
+                float delta = wanted - object->getPositionY();
+                if (half > 0.f && std::abs(delta) <= 60.f) {
+                    this->moveObject(object, { 0.f, delta });
+                }
             }
 
             m_fields->made.push_back(object);
