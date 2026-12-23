@@ -13,20 +13,20 @@
     "description": "Modern layered block decoration for selected structures with custom color channels.",
     "settings": {
         "fill": { "name": "Base Fill", "type": "bool", "default": true },
-        "inner-detail": { "name": "Inner Gears & Slopes", "type": "bool", "default": true },
-        "contrast-outline": { "name": "Contrast Outline (Lower Z)", "type": "bool", "default": true },
         "thin-outline": { "name": "Thin Bright Outline", "type": "bool", "default": true },
+        "inner-detail": { "name": "Inner Gears & Slopes", "type": "bool", "default": true },
+        "white-outline": { "name": "Thick White Outline", "type": "bool", "default": true },
         "extrude-3d": { "name": "3D Extrusion", "type": "bool", "default": true },
-        "glow": { "name": "Low-Opacity Glow", "type": "bool", "default": true },
+        "black-glow": { "name": "Low-Opacity Black Glow", "type": "bool", "default": true },
         "density": { "name": "Detail Density (%)", "type": "int", "default": 50, "min": 0, "max": 100 },
         "seed": { "name": "Random Seed", "type": "int", "default": 1, "min": 0, "max": 99999 },
         "editor-layer": { "name": "Editor Layer", "type": "int", "default": 50, "min": 0, "max": 999 },
         "fill-color": { "name": "Fill Color Channel", "type": "int", "default": 1004, "min": 1, "max": 1012 },
-        "inner-detail-color": { "name": "Inner Detail Color Channel", "type": "int", "default": 1004, "min": 1, "max": 1012 },
-        "contrast-outline-color": { "name": "Contrast Outline Color Channel", "type": "int", "default": 1001, "min": 1, "max": 1012 },
         "thin-outline-color": { "name": "Thin Outline Color Channel", "type": "int", "default": 1011, "min": 1, "max": 1012 },
+        "inner-detail-color": { "name": "Inner Detail Color Channel", "type": "int", "default": 1004, "min": 1, "max": 1012 },
+        "white-outline-color": { "name": "White Outline Color Channel", "type": "int", "default": 1001, "min": 1, "max": 1012 },
         "extrude-color": { "name": "3D Extrude Color Channel", "type": "int", "default": 1007, "min": 1, "max": 1012 },
-        "glow-color": { "name": "Glow Color Channel", "type": "int", "default": 1012, "min": 1, "max": 1012 },
+        "black-glow-color": { "name": "Black Glow Color Channel", "type": "int", "default": 1010, "min": 1, "max": 1012 },
         "max-objects": { "name": "Max Objects Per Click", "type": "int", "default": 4000, "min": 100, "max": 20000 }
     }
 }
