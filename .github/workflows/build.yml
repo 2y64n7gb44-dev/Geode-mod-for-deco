@@ -1,4 +1,4 @@
-name: Build iOS Mod on Ubuntu
+name: Build iOS Mod
 on:
   push:
     branches: [ "**" ]
@@ -6,11 +6,16 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v5
-      - name: Build iOS mod
-        uses: geode-sdk/build-geode-mod-docker@main
+      - name: Build the mod
+        id: build
+        uses: geode-sdk/build-geode-mod@main
         with:
-          target: ios
-          upload: true
+          target: iOS
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: auto-decorator-ios
+          path: ${{ steps.build.outputs.build-output }}
