@@ -3,6 +3,7 @@
 #include <Geode/modify/LevelEditorLayer.hpp>
 #include <Geode/ui/GeodeUI.hpp>
 
+#include <cmath>
 #include <set>
 #include <string>
 #include <vector>
@@ -21,19 +22,31 @@ int setting(char const* key) {
 
 autodeco::Options readOptions() {
     autodeco::Options opt;
-    opt.colors.fill = setting("fill-color");
-    opt.colors.thinOutline = setting("thin-outline-color");
-    opt.colors.innerDetail = setting("inner-detail-color");
-    opt.colors.whiteOutline = setting("white-outline-color");
-    opt.colors.extrude = setting("extrude-color");
-    opt.colors.blackGlow = setting("black-glow-color");
 
-    opt.fill = Mod::get()->getSettingValue<bool>("fill");
-    opt.innerDetail = Mod::get()->getSettingValue<bool>("inner-detail");
-    opt.thinOutline = Mod::get()->getSettingValue<bool>("thin-outline");
-    opt.whiteOutline = Mod::get()->getSettingValue<bool>("white-outline");
-    opt.extrude3D = Mod::get()->getSettingValue<bool>("extrude-3d");
-    opt.blackGlow = Mod::get()->getSettingValue<bool>("black-glow");
+    opt.colors.outerBase = setting("outer-base-color");
+    opt.colors.innerBase = setting("inner-base-color");
+    opt.colors.lineTrim = setting("line-trim-color");
+    opt.colors.accentBlock = setting("accent-block-color");
+    opt.colors.glow = setting("glow-color");
+    opt.colors.detail = setting("detail-color");
+
+    auto overrideId = [](char const* key, int& target) {
+        int val = setting(key);
+        if (val > 0) target = val;
+    };
+    overrideId("outer-base-id", opt.ids.outerBaseId);
+    overrideId("inner-base-id", opt.ids.innerBaseId);
+    overrideId("line-id", opt.ids.lineId);
+    overrideId("accent-id", opt.ids.accentId);
+    overrideId("glow-id", opt.ids.glowId);
+    overrideId("detail-id", opt.ids.detailId);
+
+    opt.outerBase = Mod::get()->getSettingValue<bool>("outer-base");
+    opt.innerBase = Mod::get()->getSettingValue<bool>("inner-base");
+    opt.lineTrim = Mod::get()->getSettingValue<bool>("line-trim");
+    opt.accentBlocks = Mod::get()->getSettingValue<bool>("accent-blocks");
+    opt.glow = Mod::get()->getSettingValue<bool>("glow");
+    opt.details = Mod::get()->getSettingValue<bool>("details");
 
     opt.density = setting("density");
     opt.seed = setting("seed");
@@ -41,47 +54,59 @@ autodeco::Options readOptions() {
     return opt;
 }
 
-std::string objectString(autodeco::Piece const& p, autodeco::Colors const& colors) {
-    int color = colors.fill;
+std::string objectString(autodeco::Piece const& p, autodeco::Colors const& colors, int baseEditorLayer) {
+    int color = colors.outerBase;
     int zLayer = 3;
     int zOrder = 0;
+    int editorLayer = baseEditorLayer;
 
     switch (p.role) {
-        case autodeco::Role::BlackGlow:
-            color = colors.blackGlow;
-            zLayer = -3;
-            zOrder = 0;
-            break;
-        case autodeco::Role::Extrude3D:
-            color = colors.extrude;
-            zLayer = 2;
-            zOrder = 0;
-            break;
-        case autodeco::Role::Fill:
-            color = colors.fill;
+        case autodeco::Role::OuterBase:
+            color = colors.outerBase;
             zLayer = 3;
             zOrder = 0;
             break;
-        case autodeco::Role::InnerDetail:
-            color = colors.innerDetail;
+        case autodeco::Role::InnerBase:
+            color = colors.innerBase;
             zLayer = 3;
             zOrder = 1;
             break;
-        case autodeco::Role::WhiteOutline:
-            color = colors.whiteOutline;
-            zLayer = 4;
-            zOrder = 1;
-            break;
-        case autodeco::Role::ThinOutline:
-            color = colors.thinOutline;
+        case autodeco::Role::LineTrim:
+            color = colors.lineTrim;
             zLayer = 5;
+            zOrder = 2;
+            editorLayer = baseEditorLayer + 1;
+            break;
+        case autodeco::Role::AccentBlock:
+            color = colors.accentBlock;
+            zLayer = 4;
+            zOrder = 0;
+            break;
+        case autodeco::Role::Detail:
+            color = colors.detail;
+            zLayer = 5;
+            zOrder = 1;
+            break;
+        case autodeco::Role::GlowSmall:
+            color = colors.glow;
+            zLayer = 6;
+            zOrder = 0;
+            break;
+        case autodeco::Role::GlowMid:
+            color = colors.glow;
+            zLayer = 6;
+            zOrder = 1;
+            break;
+        case autodeco::Role::GlowLarge:
+            color = colors.glow;
+            zLayer = 6;
             zOrder = 2;
             break;
     }
 
     return fmt::format(
-        "1,{},2,{:.2f},3,{:.2f},6,{:.0f},20,{},21,{},24,{},25,{},64,1,67,1,96,{},121,1,128,{:.2f},129,{:.2f};",
-        p.id, p.x, p.y, p.rotation, setting("editor-layer"), color, zLayer, zOrder,
+        "1,{},2,{:.2f},3,{:.2f},6,{:.0f},20,{},21,{},24,{},25,{},35,{:.2f},64,1,67,1,96,{},121,1,128,{:.2f},129,{:.2f};",
+        p.id, p.x, p.y, p.rotation, editorLayer, color, zLayer, zOrder, p.opacity,
         p.blending ? 1 : 0, p.scaleX, p.scaleY
     );
 }
@@ -173,6 +198,15 @@ class $modify(DecoEditorUI, EditorUI) {
                 object->m_objectType == GameObjectType::Solid,
                 isSelected
             });
+            if (!isSelected && object->m_objectType == GameObjectType::Decoration) {
+                existing.insert(autodeco::makeKey(
+                    autodeco::Role::OuterBase,
+                    object->m_objectID,
+                    object->getPositionX(),
+                    object->getPositionY() - GROUND_OFFSET,
+                    object->getRotation()
+                ));
+            }
         }
 
         auto opt = readOptions();
@@ -182,10 +216,15 @@ class $modify(DecoEditorUI, EditorUI) {
             return;
         }
 
+        int baseEditorLayer = setting("editor-layer");
         this->deselectAll();
         int added = 0, rejected = 0;
         for (auto const& piece : pieces) {
-            auto created = m_editorLayer->createObjectsFromString(objectString(piece, opt.colors), true, false);
+            auto created = m_editorLayer->createObjectsFromString(
+                objectString(piece, opt.colors, baseEditorLayer),
+                true,
+                false
+            );
             if (!created || created->count() == 0) continue;
             auto object = static_cast<GameObject*>(created->objectAtIndex(0));
 
