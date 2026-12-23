@@ -52,9 +52,9 @@ struct Colors {
     int fill = 1004;
     int thinOutline = 1011;
     int innerDetail = 1004;
-    int contrastOutline = 1001; // white/light contrast
-    int extrude = 1007;         // darker 3D side
-    int glow = 1012;            // low-opacity dark/accent glow
+    int contrastOutline = 1001;
+    int extrude = 1007;
+    int glow = 1012;
 };
 
 struct Options {
@@ -120,29 +120,37 @@ inline std::vector<Piece> plan(
 ) {
     using namespace detail;
 
+    if (opt.maxObjects <= 0) return {};
+
     std::unordered_set<std::uint64_t> solid, targetSet;
     std::vector<std::pair<int, int>> targets;
 
     for (auto const& b : boxes) {
-        int i0 = cellOf(b.left + 1.f), i1 = std::max(i0, cellOf(b.right - 1.f));
-        int j0 = cellOf(b.bottom + 1.f), j1 = std::max(j0, cellOf(b.top - 1.f));
+        int i0 = cellOf(b.left + 1.f);
+        int i1 = std::max(i0, cellOf(b.right - 1.f));
+        int j0 = cellOf(b.bottom + 1.f);
+        int j1 = std::max(j0, cellOf(b.top - 1.f));
         if (i1 - i0 > 200 || j1 - j0 > 200) continue;
 
         bool aligned = onGrid(b.left) && onGrid(b.right) && onGrid(b.bottom) && onGrid(b.top)
-            && b.right - b.left > CELL - 1.f && b.top - b.bottom > CELL - 1.f;
+            && (b.right - b.left) > (CELL - 1.f) && (b.top - b.bottom) > (CELL - 1.f);
         if (!b.solid || !aligned) continue;
 
         for (int i = i0; i <= i1; ++i) {
             for (int j = j0; j <= j1; ++j) {
                 solid.insert(cellKey(i, j));
-                if (b.target && targetSet.insert(cellKey(i, j)).second)
+                if (b.target && targetSet.insert(cellKey(i, j)).second) {
                     targets.emplace_back(i, j);
+                }
             }
         }
     }
 
+    if (targets.empty()) return {};
+
     std::sort(targets.begin(), targets.end());
     std::vector<Piece> out;
+    out.reserve(std::min<std::size_t>(targets.size() * 6, static_cast<std::size_t>(opt.maxObjects)));
     std::set<ExistingKey> seen = existing;
 
     auto full = [&] { return static_cast<int>(out.size()) >= opt.maxObjects; };
@@ -158,8 +166,10 @@ inline std::vector<Piece> plan(
     auto const density = static_cast<std::uint32_t>(std::clamp(opt.density, 0, 100));
 
     for (auto [i, j] : targets) {
-        float cx = i * CELL + CELL / 2.f;
-        float cy = j * CELL + CELL / 2.f;
+        if (full()) break;
+
+        float cx = i * CELL + CELL * 0.5f;
+        float cy = j * CELL + CELL * 0.5f;
 
         bool topOpen = !hasSolid(i, j + 1);
         bool botOpen = (j > 0) && !hasSolid(i, j - 1);
@@ -171,10 +181,10 @@ inline std::vector<Piece> plan(
             push(Role::Fill, opt.ids.fillId, cx, cy, 0.f, 1.f, 1.f, false);
         }
 
-        // 2. Inner details (gear/ring on seeded blocks, slopes on exposed corners)
+        // 2. Inner details
         auto n = noise(opt.seed, i, j, 11);
         if (opt.innerDetail) {
-            if ((n % 100) < density) {
+            if (density > 0 && (n % 100) < density) {
                 push(Role::InnerDetail, opt.ids.innerGearId, cx, cy, 0.f, 0.55f, 0.55f, false);
             }
             if (topOpen && leftOpen) {
@@ -190,7 +200,7 @@ inline std::vector<Piece> plan(
             if (rightOpen) push(Role::ContrastOutline, opt.ids.contrastOutlineId, cx + 14.5f, cy, 90.f,  1.f, 0.65f, false);
         }
 
-        // 4. Thin bright outline on exposed edges
+        // 4. Thin bright outline
         if (opt.thinOutline) {
             if (topOpen)   push(Role::ThinOutline, opt.ids.thinOutlineId, cx, cy + 15.f, 0.f,   1.f, 0.25f, true);
             if (botOpen)   push(Role::ThinOutline, opt.ids.thinOutlineId, cx, cy - 15.f, 180.f, 1.f, 0.25f, true);
