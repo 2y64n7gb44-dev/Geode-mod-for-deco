@@ -24,16 +24,16 @@ autodeco::Options readOptions() {
     opt.colors.fill = setting("fill-color");
     opt.colors.thinOutline = setting("thin-outline-color");
     opt.colors.innerDetail = setting("inner-detail-color");
-    opt.colors.contrastOutline = setting("contrast-outline-color");
+    opt.colors.whiteOutline = setting("white-outline-color");
     opt.colors.extrude = setting("extrude-color");
-    opt.colors.glow = setting("glow-color");
+    opt.colors.blackGlow = setting("black-glow-color");
 
     opt.fill = Mod::get()->getSettingValue<bool>("fill");
     opt.innerDetail = Mod::get()->getSettingValue<bool>("inner-detail");
     opt.thinOutline = Mod::get()->getSettingValue<bool>("thin-outline");
-    opt.contrastOutline = Mod::get()->getSettingValue<bool>("contrast-outline");
+    opt.whiteOutline = Mod::get()->getSettingValue<bool>("white-outline");
     opt.extrude3D = Mod::get()->getSettingValue<bool>("extrude-3d");
-    opt.glow = Mod::get()->getSettingValue<bool>("glow");
+    opt.blackGlow = Mod::get()->getSettingValue<bool>("black-glow");
 
     opt.density = setting("density");
     opt.seed = setting("seed");
@@ -47,9 +47,9 @@ std::string objectString(autodeco::Piece const& p, autodeco::Colors const& color
     int zOrder = 0;
 
     switch (p.role) {
-        case autodeco::Role::Glow:
-            color = colors.glow;
-            zLayer = -1;
+        case autodeco::Role::BlackGlow:
+            color = colors.blackGlow;
+            zLayer = -3;
             zOrder = 0;
             break;
         case autodeco::Role::Extrude3D:
@@ -67,8 +67,8 @@ std::string objectString(autodeco::Piece const& p, autodeco::Colors const& color
             zLayer = 3;
             zOrder = 1;
             break;
-        case autodeco::Role::ContrastOutline:
-            color = colors.contrastOutline;
+        case autodeco::Role::WhiteOutline:
+            color = colors.whiteOutline;
             zLayer = 4;
             zOrder = 1;
             break;
