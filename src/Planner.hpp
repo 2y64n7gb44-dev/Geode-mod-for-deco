@@ -1,225 +1,268 @@
-#pragma once
+#include <Geode/Geode.hpp>
+#include <Geode/modify/EditorUI.hpp>
+#include <Geode/modify/LevelEditorLayer.hpp>
+#include <Geode/ui/GeodeUI.hpp>
 
-#include <algorithm>
 #include <cmath>
-#include <cstdint>
 #include <set>
 #include <string>
-#include <tuple>
-#include <unordered_set>
 #include <vector>
 
-namespace autodeco {
+#include "Planner.hpp"
 
-constexpr float CELL = 30.f;
+using namespace geode::prelude;
 
-struct Box {
-    float left, bottom, right, top;
-    bool solid;
-    bool target;
-};
+namespace {
 
-enum class Role {
-    OuterBase,
-    InnerBase,
-    LineTrim,
-    AccentBlock,
-    GlowSmall,
-    GlowMid,
-    GlowLarge,
-    Detail
-};
+constexpr float GROUND_OFFSET = 90.f;
 
-struct Piece {
-    Role role;
-    int id;
-    float x, y;
-    float rotation;
-    float scaleX;
-    float scaleY;
-    bool blending;
-    float opacity = 1.f;
-};
+int setting(char const* key) {
+    return Mod::get()->getSettingValue<int>(key);
+}
 
-struct ModernIds {
-    int outerBaseId = 211;
-    int innerBaseId = 211;
-    int lineId = 468;
-    int accentId = 211;
-    int glowId = 505;
-    int detailId = 18;
-};
+autodeco::Options readOptions() {
+    autodeco::Options opt;
 
-struct Colors {
-    int outerBase = 1004;
-    int innerBase = 1007;   // darker than outerBase
-    int lineTrim = 1011;    // clean accent line (e.g. blue/cyan)
-    int accentBlock = 1012; // hue-shifted outer accent
-    int glow = 1011;        // blended low-opacity glow
-    int detail = 1001;
-};
+    opt.colors.outerBase = setting("outer-base-color");
+    opt.colors.innerBase = setting("inner-base-color");
+    opt.colors.lineTrim = setting("line-trim-color");
+    opt.colors.accentBlock = setting("accent-block-color");
+    opt.colors.glow = setting("glow-color");
+    opt.colors.detail = setting("detail-color");
 
-struct Options {
-    ModernIds ids;
-    Colors colors;
-    bool outerBase = true;
-    bool innerBase = true;
-    bool lineTrim = true;
-    bool accentBlocks = true;
-    bool glow = true;
-    bool details = true;
-    int density = 35;
-    int seed = 1;
-    int maxObjects = 4000;
-};
-
-using ExistingKey = std::tuple<int, int, int, int, int>;
-
-inline ExistingKey makeKey(Role role, int id, float x, float y, float rotation) {
-    int rot = static_cast<int>(std::lround(rotation)) % 360;
-    if (rot < 0) rot += 360;
-    return {
-        static_cast<int>(role),
-        id,
-        static_cast<int>(std::lround(x)),
-        static_cast<int>(std::lround(y)),
-        rot
+    auto overrideId = [](char const* key, int& target) {
+        int val = setting(key);
+        if (val > 0) target = val;
     };
+    overrideId("outer-base-id", opt.ids.outerBaseId);
+    overrideId("inner-base-id", opt.ids.innerBaseId);
+    overrideId("line-id", opt.ids.lineId);
+    overrideId("accent-id", opt.ids.accentId);
+    overrideId("glow-id", opt.ids.glowId);
+    overrideId("detail-id", opt.ids.detailId);
+
+    opt.outerBase = Mod::get()->getSettingValue<bool>("outer-base");
+    opt.innerBase = Mod::get()->getSettingValue<bool>("inner-base");
+    opt.lineTrim = Mod::get()->getSettingValue<bool>("line-trim");
+    opt.accentBlocks = Mod::get()->getSettingValue<bool>("accent-blocks");
+    opt.glow = Mod::get()->getSettingValue<bool>("glow");
+    opt.details = Mod::get()->getSettingValue<bool>("details");
+
+    opt.density = setting("density");
+    opt.seed = setting("seed");
+    opt.maxObjects = setting("max-objects");
+    return opt;
 }
 
-namespace detail {
+std::string objectString(autodeco::Piece const& p, autodeco::Colors const& colors, int baseEditorLayer) {
+    int color = colors.outerBase;
+    int zLayer = 3;
+    int zOrder = 0;
+    int editorLayer = baseEditorLayer;
 
-inline std::uint64_t cellKey(int i, int j) {
-    return (static_cast<std::uint64_t>(static_cast<std::uint32_t>(i)) << 32)
-         | static_cast<std::uint32_t>(j);
-}
-
-inline std::uint32_t noise(int seed, int i, int j, int salt) {
-    std::uint32_t h = 2166136261u;
-    for (int v : { seed, i, j, salt }) {
-        h ^= static_cast<std::uint32_t>(v);
-        h *= 16777619u;
-        h ^= h >> 13;
+    switch (p.role) {
+        case autodeco::Role::OuterBase:
+            color = colors.outerBase;
+            zLayer = 3;
+            zOrder = 0;
+            break;
+        case autodeco::Role::InnerBase:
+            color = colors.innerBase;
+            zLayer = 3;
+            zOrder = 1;
+            break;
+        case autodeco::Role::LineTrim:
+            color = colors.lineTrim;
+            zLayer = 5;
+            zOrder = 2;
+            editorLayer = baseEditorLayer + 1;
+            break;
+        case autodeco::Role::AccentBlock:
+            color = colors.accentBlock;
+            zLayer = 4;
+            zOrder = 0;
+            break;
+        case autodeco::Role::Detail:
+            color = colors.detail;
+            zLayer = 5;
+            zOrder = 1;
+            break;
+        case autodeco::Role::GlowSmall:
+            color = colors.glow;
+            zLayer = 6; // T2
+            zOrder = 0;
+            break;
+        case autodeco::Role::GlowMid:
+            color = colors.glow;
+            zLayer = 6; // T2
+            zOrder = 1;
+            break;
+        case autodeco::Role::GlowLarge:
+            color = colors.glow;
+            zLayer = 6; // T2
+            zOrder = 2;
+            break;
     }
-    h *= 0x5bd1e995u;
-    return h ^ (h >> 15);
+
+    return fmt::format(
+        "1,{},2,{:.2f},3,{:.2f},6,{:.0f},20,{},21,{},24,{},25,{},35,{:.2f},64,1,67,1,96,{},121,1,128,{:.2f},129,{:.2f};",
+        p.id, p.x, p.y, p.rotation, editorLayer, color, zLayer, zOrder, p.opacity,
+        p.blending ? 1 : 0, p.scaleX, p.scaleY
+    );
 }
 
-inline bool onGrid(float v) {
-    return std::fabs(v - std::round(v / CELL) * CELL) < 1.f;
+void notify(std::string const& text, NotificationIcon icon) {
+    Notification::create(text, icon)->show();
 }
 
-inline int cellOf(float v) {
-    return static_cast<int>(std::floor(v / CELL));
-}
+} // namespace
 
-} // namespace detail
-
-inline std::vector<Piece> plan(
-    std::vector<Box> const& boxes,
-    std::set<ExistingKey> const& existing,
-    Options const& opt
-) {
-    using namespace detail;
-
-    if (opt.maxObjects <= 0) return {};
-
-    std::unordered_set<std::uint64_t> solid, targetSet;
-    std::vector<std::pair<int, int>> targets;
-
-    for (auto const& b : boxes) {
-        int i0 = cellOf(b.left + 1.f);
-        int i1 = std::max(i0, cellOf(b.right - 1.f));
-        int j0 = cellOf(b.bottom + 1.f);
-        int j1 = std::max(j0, cellOf(b.top - 1.f));
-        if (i1 - i0 > 200 || j1 - j0 > 200) continue;
-
-        bool aligned = onGrid(b.left) && onGrid(b.right) && onGrid(b.bottom) && onGrid(b.top)
-            && (b.right - b.left) > (CELL - 1.f) && (b.top - b.bottom) > (CELL - 1.f);
-        if (!b.solid || !aligned) continue;
-
-        for (int i = i0; i <= i1; ++i) {
-            for (int j = j0; j <= j1; ++j) {
-                solid.insert(cellKey(i, j));
-                if (b.target && targetSet.insert(cellKey(i, j)).second) {
-                    targets.emplace_back(i, j);
-                }
-            }
-        }
-    }
-
-    if (targets.empty()) return {};
-
-    std::sort(targets.begin(), targets.end());
-    std::vector<Piece> out;
-    out.reserve(std::min<std::size_t>(targets.size() * 6, static_cast<std::size_t>(opt.maxObjects)));
-    std::set<ExistingKey> seen = existing;
-
-    auto full = [&] { return static_cast<int>(out.size()) >= opt.maxObjects; };
-    auto hasSolid = [&](int i, int j) { return solid.count(cellKey(i, j)) > 0; };
-    auto push = [&](Role role, int id, float x, float y, float rot, float sx, float sy, bool blend, float opacity = 1.f) {
-        if (full() || id <= 0) return;
-        auto key = makeKey(role, id, x, y, rot);
-        if (seen.count(key)) return;
-        seen.insert(key);
-        out.push_back({ role, id, x, y, rot, sx, sy, blend, opacity });
+class $modify(DecoEditorUI, EditorUI) {
+    struct Fields {
+        std::vector<Ref<GameObject>> made;
     };
 
-    auto const density = static_cast<std::uint32_t>(std::clamp(opt.density, 0, 100));
+    bool init(LevelEditorLayer* editorLayer) {
+        if (!EditorUI::init(editorLayer)) return false;
 
-    for (auto [i, j] : targets) {
-        if (full()) break;
+        auto menu = CCMenu::create();
+        menu->setID("menu"_spr);
 
-        float cx = i * CELL + CELL * 0.5f;
-        float cy = j * CELL + CELL * 0.5f;
+        auto addButton = [&](char const* text, float x, SEL_MenuHandler handler) {
+            auto sprite = ButtonSprite::create(text);
+            sprite->setScale(0.5f);
+            auto button = CCMenuItemSpriteExtra::create(sprite, this, handler);
+            button->setPosition({ x, 0.f });
+            menu->addChild(button);
+        };
+        addButton("Decorate", -62.f, menu_selector(DecoEditorUI::onDecorate));
+        addButton("Remove", 2.f, menu_selector(DecoEditorUI::onRemoveDeco));
+        addButton("Style", 58.f, menu_selector(DecoEditorUI::onStyle));
 
-        bool topOpen = !hasSolid(i, j + 1);
-        bool botOpen = (j > 0) && !hasSolid(i, j - 1);
-        bool leftOpen = !hasSolid(i - 1, j);
-        bool rightOpen = !hasSolid(i + 1, j);
-        bool exposed = topOpen || botOpen || leftOpen || rightOpen;
-
-        auto n = noise(opt.seed, i, j, 17);
-
-        // 1. Base (outer shell + darker inner fill)
-        if (opt.outerBase) {
-            push(Role::OuterBase, opt.ids.outerBaseId, cx, cy, 0.f, 1.f, 1.f, false, 1.f);
-        }
-        if (opt.innerBase && !exposed) {
-            push(Role::InnerBase, opt.ids.innerBaseId, cx, cy, 0.f, 0.75f, 0.75f, false, 1.f);
-        }
-
-        // 2. Clean outer trim lines on exposed faces
-        if (opt.lineTrim) {
-            if (topOpen)   push(Role::LineTrim, opt.ids.lineId, cx, cy + 14.5f, 0.f,   1.f, 0.3f, true, 0.9f);
-            if (botOpen)   push(Role::LineTrim, opt.ids.lineId, cx, cy - 14.5f, 180.f, 1.f, 0.3f, true, 0.9f);
-            if (leftOpen)  push(Role::LineTrim, opt.ids.lineId, cx - 14.5f, cy, 270.f, 1.f, 0.3f, true, 0.9f);
-            if (rightOpen) push(Role::LineTrim, opt.ids.lineId, cx + 14.5f, cy, 90.f,  1.f, 0.3f, true, 0.9f);
-        }
-
-        // 3. Occasional accent blocks on exposed edges
-        if (opt.accentBlocks && exposed && density > 0 && (n % 100) < (density / 2u)) {
-            push(Role::AccentBlock, opt.ids.accentId, cx, cy, 0.f, 0.85f, 0.85f, true, 0.55f);
-        }
-
-        // 4. Three-tier low-opacity blended glow (0.6, 1.0, 1.8)
-        if (opt.glow && exposed) {
-            push(Role::GlowSmall, opt.ids.glowId, cx, cy, 0.f, 0.6f, 0.6f, true, 0.2f);
-            if (density > 0 && (n % 100) < density) {
-                push(Role::GlowMid, opt.ids.glowId, cx, cy, 0.f, 1.0f, 1.0f, true, 0.2f);
-            }
-            if ((topOpen && leftOpen) || (topOpen && rightOpen)) {
-                push(Role::GlowLarge, opt.ids.glowId, cx, cy, 0.f, 1.8f, 1.8f, true, 0.2f);
-            }
-        }
-
-        // 5. Light details without over-decorating
-        if (opt.details && topOpen && density > 0 && ((n >> 3) % 100) < density) {
-            push(Role::Detail, opt.ids.detailId, cx, cy + 12.f, 0.f, 0.45f, 0.45f, true, 0.85f);
-        }
+        auto size = CCDirector::get()->getWinSize();
+        menu->setPosition({ size.width / 2.f, size.height - 48.f });
+        this->addChild(menu, 100);
+        return true;
     }
 
-    return out;
-}
+    void showUI(bool show) {
+        EditorUI::showUI(show);
+        if (auto menu = this->getChildByID("menu"_spr)) menu->setVisible(show);
+    }
 
-} // namespace autodeco
+    void onStyle(CCObject*) {
+        openSettingsPopup(Mod::get());
+    }
+
+    void onRemoveDeco(CCObject*) {
+        auto& made = m_fields->made;
+        if (made.empty()) {
+            notify("Nothing added since you opened the editor", NotificationIcon::Info);
+            return;
+        }
+
+        this->deselectAll();
+        int removed = 0;
+        for (auto& object : made) {
+            if (m_editorLayer->m_objects->containsObject(object.data())) {
+                m_editorLayer->removeObject(object.data(), true);
+                ++removed;
+            }
+        }
+        made.clear();
+        this->updateButtons();
+        notify(fmt::format("Removed {} objects", removed), NotificationIcon::Success);
+    }
+
+    void onDecorate(CCObject*) {
+        std::set<GameObject*> selected;
+        if (auto array = this->getSelectedObjects()) {
+            for (auto object : CCArrayExt<GameObject*>(array)) selected.insert(object);
+        }
+
+        if (selected.empty()) {
+            notify("Select the structure blocks you want to decorate first", NotificationIcon::Info);
+            return;
+        }
+
+        std::vector<autodeco::Box> boxes;
+        std::set<autodeco::ExistingKey> existing;
+        for (auto object : CCArrayExt<GameObject*>(m_editorLayer->m_objects)) {
+            auto rect = object->getObjectRect();
+            float bottom = rect.getMinY() - GROUND_OFFSET;
+            float top = rect.getMaxY() - GROUND_OFFSET;
+
+            bool isSelected = selected.count(object) > 0;
+            boxes.push_back({
+                rect.getMinX(), bottom, rect.getMaxX(), top,
+                object->m_objectType == GameObjectType::Solid,
+                isSelected
+            });
+            if (!isSelected && object->m_objectType == GameObjectType::Decoration) {
+                existing.insert(autodeco::makeKey(
+                    autodeco::Role::OuterBase,
+                    object->m_objectID,
+                    object->getPositionX(),
+                    object->getPositionY() - GROUND_OFFSET,
+                    object->getRotation()
+                ));
+            }
+        }
+
+        auto opt = readOptions();
+        auto pieces = autodeco::plan(boxes, existing, opt);
+        if (pieces.empty()) {
+            notify("Nothing to decorate (needs grid-aligned solid blocks)", NotificationIcon::Info);
+            return;
+        }
+
+        int baseEditorLayer = setting("editor-layer");
+        this->deselectAll();
+        int added = 0, rejected = 0;
+        for (auto const& piece : pieces) {
+            auto created = m_editorLayer->createObjectsFromString(
+                objectString(piece, opt.colors, baseEditorLayer),
+                true,
+                false
+            );
+            if (!created || created->count() == 0) continue;
+            auto object = static_cast<GameObject*>(created->objectAtIndex(0));
+
+            if (object->m_objectType != GameObjectType::Decoration) {
+                m_editorLayer->removeObject(object, true);
+                ++rejected;
+                continue;
+            }
+
+            m_fields->made.push_back(object);
+            ++added;
+        }
+        this->updateButtons();
+
+        if (rejected > 0) {
+            notify(
+                fmt::format("Added {}. Skipped {} non-decoration objects", added, rejected),
+                NotificationIcon::Warning
+            );
+        } else {
+            notify(fmt::format("Added {} modern decoration objects", added), NotificationIcon::Success);
+        }
+    }
+};
+
+class $modify(DecoLevelEditorLayer, LevelEditorLayer) {
+    void setDecoMenuVisible(bool visible) {
+        if (!m_editorUI) return;
+        if (auto menu = m_editorUI->getChildByID("menu"_spr)) menu->setVisible(visible);
+    }
+
+    void onPlaytest() {
+        LevelEditorLayer::onPlaytest();
+        this->setDecoMenuVisible(false);
+    }
+
+    void onStopPlaytest() {
+        LevelEditorLayer::onStopPlaytest();
+        this->setDecoMenuVisible(true);
+    }
+};
