@@ -10,6 +10,8 @@
         "theme": { "name": "Theme", "type": "string", "default": "Neon", "one-of": ["Neon", "Lava", "Forest", "Ice", "Machine"] },
         "density": { "name": "Detail Amount (%)", "type": "int", "default": 45, "min": 0, "max": 100 },
         "fill": { "name": "Restyle Blocks", "type": "bool", "default": true },
+        "rich": { "name": "Extra Polish", "type": "bool", "default": true },
+        "layout-length": { "name": "Layout Length (blocks)", "type": "int", "default": 150, "min": 40, "max": 1000 },
         "glow": { "name": "Glow", "type": "bool", "default": true },
         "colors": { "name": "Theme Colors", "type": "bool", "default": true },
         "editor-layer": { "name": "Editor Layer", "type": "int", "default": 50, "min": 0, "max": 999 },
