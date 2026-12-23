@@ -19,31 +19,32 @@ struct Box {
     bool target;
 };
 
-enum class Role { Outline, Accent, Top, Hanging, Background };
+enum class Role { Fill, Shadow, Highlight, Backdrop };
 
 struct Piece {
     Role role;
     int id;
     float x, y;
     float rotation;
-    float scale;
-    float surface;
+    float scaleX;
+    float scaleY;
+    bool blending;
 };
 
-struct Style {
-    std::vector<int> top;
-    std::vector<int> hanging;
-    std::vector<int> background;
-    std::vector<int> accent;
+struct ModernPalette {
+    int fillId = 211;       // flat square/block fill
+    int shadowId = 211;     // offset drop-shadow slab
+    int highlightId = 468;  // thin edge/rim strip
+    int barId = 468;        // geometric BG bar/panel
 };
 
 struct Options {
-    Style style;
-    int outlineId = 468;
-    bool outlines = true;
-    bool outlineCornersOnly = false;
-    bool background = true;
-    int density = 35;
+    ModernPalette palette;
+    bool fill = true;
+    bool shadow = true;
+    bool highlight = true;
+    bool backdrop = true;
+    int density = 35;       // controls BG bar spacing & accent cadence (0..100)
     int seed = 1;
     int maxObjects = 4000;
 };
@@ -56,11 +57,11 @@ inline ExistingKey makeKey(int id, float x, float y, float rotation) {
     return { id, static_cast<int>(std::lround(x)), static_cast<int>(std::lround(y)), rot };
 }
 
-inline Style styleByName(std::string const& name) {
-    if (name == "Clean") return { { 50 }, { 51 }, { 50, 51 }, { 52 } };
-    if (name == "Cave")  return { { 19, 20, 21 }, { 19, 20, 21, 41 }, { 53, 51 }, { 18 } };
-    if (name == "Sky")   return { { 48 }, { 41 }, { 48, 49 }, { 49 } };
-    return { { 16, 17 }, { 41 }, { 85, 86, 87 }, { 15 } }; // Tech
+inline ModernPalette paletteByName(std::string const& name) {
+    if (name == "Neon")     return { 211, 211, 1752, 468 };
+    if (name == "Monolith") return { 211, 211, 468,  211 };
+    if (name == "Minimal")  return { 211, 211, 468,  468 };
+    return { 211, 211, 1752, 468 }; // Modern (default)
 }
 
 namespace detail {
@@ -127,96 +128,69 @@ inline std::vector<Piece> plan(
     std::set<ExistingKey> seen = existing;
 
     auto full = [&] { return static_cast<int>(out.size()) >= opt.maxObjects; };
+    auto hasSolid = [&](int i, int j) { return solid.count(cellKey(i, j)) > 0; };
     auto isFree = [&](int i, int j) { return j >= 0 && !occupied.count(cellKey(i, j)); };
-    auto pushPiece = [&](Role role, int id, float x, float y, float rot, float scale, float surface) {
+
+    auto push = [&](Role role, int id, float x, float y, float rot, float sx, float sy, bool blend) {
         if (full() || id <= 0) return;
         auto key = makeKey(id, x, y, rot);
         if (seen.count(key)) return;
         seen.insert(key);
-        out.push_back({ role, id, x, y, rot, scale, surface });
+        out.push_back({ role, id, x, y, rot, sx, sy, blend });
     };
 
-    auto hasSolid = [&](int i, int j) { return solid.count(cellKey(i, j)) > 0; };
+    // 1. Solid inner fill + drop shadow for connected block clusters
+    for (auto [i, j] : targets) {
+        float cx = i * CELL + CELL / 2.f;
+        float cy = j * CELL + CELL / 2.f;
 
-    // 1. Controlled outlines: either outer corners or exposed faces
-    if (opt.outlines) {
+        if (opt.fill) {
+            push(Role::Fill, opt.palette.fillId, cx, cy, 0.f, 0.96f, 0.96f, false);
+        }
+
+        if (opt.shadow && !hasSolid(i, j - 1) && j > 0) {
+            push(Role::Shadow, opt.palette.shadowId, cx + 4.f, cy - 6.f, 0.f, 0.95f, 0.92f, false);
+        }
+    }
+
+    // 2. Crisp modern edge highlights (top/outer bevels, skipping buried shared seams)
+    if (opt.highlight) {
         for (auto [i, j] : targets) {
             float cx = i * CELL + CELL / 2.f;
             float cy = j * CELL + CELL / 2.f;
 
             bool topOpen = !hasSolid(i, j + 1);
-            bool botOpen = (j > 0) && !hasSolid(i, j - 1);
             bool leftOpen = !hasSolid(i - 1, j);
             bool rightOpen = !hasSolid(i + 1, j);
 
-            if (opt.outlineCornersOnly) {
-                if (topOpen && leftOpen)  pushPiece(Role::Outline, opt.outlineId, cx - 14.25f, cy + 14.25f, 315.f, 0.65f, 0.f);
-                if (topOpen && rightOpen) pushPiece(Role::Outline, opt.outlineId, cx + 14.25f, cy + 14.25f, 45.f,  0.65f, 0.f);
-                if (botOpen && leftOpen)  pushPiece(Role::Outline, opt.outlineId, cx - 14.25f, cy - 14.25f, 225.f, 0.65f, 0.f);
-                if (botOpen && rightOpen) pushPiece(Role::Outline, opt.outlineId, cx + 14.25f, cy - 14.25f, 135.f, 0.65f, 0.f);
-            } else {
-                if (topOpen)   pushPiece(Role::Outline, opt.outlineId, cx, cy + 14.25f, 0.f,   1.f, 0.f);
-                if (botOpen)   pushPiece(Role::Outline, opt.outlineId, cx, cy - 14.25f, 180.f, 1.f, 0.f);
-                if (leftOpen)  pushPiece(Role::Outline, opt.outlineId, cx - 14.25f, cy, 270.f, 1.f, 0.f);
-                if (rightOpen) pushPiece(Role::Outline, opt.outlineId, cx + 14.25f, cy, 90.f,  1.f, 0.f);
-            }
+            if (topOpen)   push(Role::Highlight, opt.palette.highlightId, cx, cy + 13.5f, 0.f,   1.f, 0.45f, true);
+            if (leftOpen)  push(Role::Highlight, opt.palette.highlightId, cx - 13.5f, cy, 270.f, 0.6f, 0.35f, true);
+            if (rightOpen) push(Role::Highlight, opt.palette.highlightId, cx + 13.5f, cy, 90.f,  0.6f, 0.35f, true);
         }
     }
 
-    // 2. Ledge/hanging details + corner accents
+    // 3. Geometric modern backdrop panels/bars in open spans
     auto const density = static_cast<std::uint32_t>(std::clamp(opt.density, 0, 100));
-    auto pick = [](std::vector<int> const& ids, std::uint32_t n) {
-        return ids.empty() ? 0 : ids[(n / 101u) % ids.size()];
-    };
-
-    for (auto [i, j] : targets) {
-        float cx = i * CELL + CELL / 2.f;
-
-        auto nTop = noise(opt.seed, i, j, 1);
-        if (density > 0 && !opt.style.top.empty() && (nTop % 100) < density
-            && isFree(i, j + 1) && isFree(i, j + 2)) {
-            float surface = (j + 1) * CELL;
-            float scale = 0.85f + static_cast<float>((nTop >> 6) % 4) * 0.1f;
-            pushPiece(Role::Top, pick(opt.style.top, nTop), cx, surface + CELL / 2.f, 0.f, scale, surface);
-            occupied.insert(cellKey(i, j + 1));
-
-            if (!opt.style.accent.empty() && (nTop % 3) == 0) {
-                pushPiece(Role::Accent, pick(opt.style.accent, nTop >> 3), cx, surface + 3.f, 0.f, 0.55f, surface);
-            }
-        }
-
-        auto nHang = noise(opt.seed, i, j, 2);
-        if (density > 0 && !opt.style.hanging.empty() && (nHang % 100) < density
-            && isFree(i, j - 1) && isFree(i, j - 2)) {
-            float surface = j * CELL;
-            float scale = 0.85f + static_cast<float>((nHang >> 6) % 4) * 0.1f;
-            pushPiece(Role::Hanging, pick(opt.style.hanging, nHang), cx, surface - CELL / 2.f, 180.f, scale, surface);
-            occupied.insert(cellKey(i, j - 1));
-        }
-    }
-
-    // 3. Background pass
-    if (opt.background && density > 0 && !opt.style.background.empty() && !targets.empty()) {
+    if (opt.backdrop && density > 0 && !targets.empty()) {
         int minI = targets.front().first, maxI = targets.back().first;
-        int maxJ = 0;
-        for (auto [i, j] : targets) maxJ = std::max(maxJ, j);
+        int minJ = targets.front().second, maxJ = minJ;
+        for (auto [i, j] : targets) {
+            minJ = std::min(minJ, j);
+            maxJ = std::max(maxJ, j);
+        }
 
-        std::uint32_t bgThreshold = std::max<std::uint32_t>(3u, density / 2u);
-        for (int i = minI; i <= maxI && !full(); i += 3) {
-            for (int j = 1; j <= maxJ + 6 && !full(); j += 3) {
-                auto n = noise(opt.seed, i, j, 3);
-                if ((n % 100) >= bgThreshold) continue;
+        int stepX = density >= 70 ? 4 : (density >= 35 ? 6 : 8);
+        for (int i = minI; i <= maxI && !full(); i += stepX) {
+            auto n = noise(opt.seed, i, maxJ, 7);
+            if ((n % 100) >= std::max<std::uint32_t>(20u, density)) continue;
 
-                bool clear = true;
-                for (int di = -1; di <= 1; ++di)
-                    for (int dj = -1; dj <= 1; ++dj)
-                        clear = clear && isFree(i + di, j + dj);
-                if (!clear) continue;
+            int baseJ = std::max(1, minJ);
+            float x = i * CELL + CELL * 1.5f;
+            float y = (baseJ + 2) * CELL + static_cast<float>(n % 3) * CELL;
+            if (!isFree(i, baseJ + 2)) continue;
 
-                float scale = 0.65f + static_cast<float>((n >> 8) % 6) * 0.12f;
-                pushPiece(Role::Background, pick(opt.style.background, n),
-                    i * CELL + CELL / 2.f, j * CELL + CELL / 2.f, 0.f, scale, 0.f);
-            }
+            float barHeight = 2.5f + static_cast<float>((n >> 5) % 4);
+            push(Role::Backdrop, opt.palette.barId, x, y, 90.f, barHeight, 0.55f, true);
         }
     }
 
