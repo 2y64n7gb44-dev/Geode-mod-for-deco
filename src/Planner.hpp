@@ -20,12 +20,14 @@ struct Box {
 };
 
 enum class Role {
-    Fill,
-    InnerDetail,
-    ThinOutline,
-    ContrastOutline,
-    Extrude3D,
-    Glow
+    OuterBase,
+    InnerBase,
+    LineTrim,
+    AccentBlock,
+    GlowSmall,
+    GlowMid,
+    GlowLarge,
+    Detail
 };
 
 struct Piece {
@@ -36,37 +38,37 @@ struct Piece {
     float scaleX;
     float scaleY;
     bool blending;
+    float opacity = 1.f;
 };
 
 struct ModernIds {
-    int fillId = 211;
-    int innerGearId = 85;
-    int innerSlopeId = 19;
-    int thinOutlineId = 468;
-    int contrastOutlineId = 468;
-    int extrudeId = 211;
+    int outerBaseId = 211;
+    int innerBaseId = 211;
+    int lineId = 468;
+    int accentId = 211;
     int glowId = 505;
+    int detailId = 18;
 };
 
 struct Colors {
-    int fill = 1004;
-    int thinOutline = 1011;
-    int innerDetail = 1004;
-    int contrastOutline = 1001;
-    int extrude = 1007;
-    int glow = 1012;
+    int outerBase = 1004;
+    int innerBase = 1007;   // darker than outerBase
+    int lineTrim = 1011;    // clean accent line (e.g. blue/cyan)
+    int accentBlock = 1012; // hue-shifted outer accent
+    int glow = 1011;        // blended low-opacity glow
+    int detail = 1001;
 };
 
 struct Options {
     ModernIds ids;
     Colors colors;
-    bool fill = true;
-    bool innerDetail = true;
-    bool thinOutline = true;
-    bool contrastOutline = true;
-    bool extrude3D = true;
+    bool outerBase = true;
+    bool innerBase = true;
+    bool lineTrim = true;
+    bool accentBlocks = true;
     bool glow = true;
-    int density = 50;
+    bool details = true;
+    int density = 35;
     int seed = 1;
     int maxObjects = 4000;
 };
@@ -155,12 +157,12 @@ inline std::vector<Piece> plan(
 
     auto full = [&] { return static_cast<int>(out.size()) >= opt.maxObjects; };
     auto hasSolid = [&](int i, int j) { return solid.count(cellKey(i, j)) > 0; };
-    auto push = [&](Role role, int id, float x, float y, float rot, float sx, float sy, bool blend) {
+    auto push = [&](Role role, int id, float x, float y, float rot, float sx, float sy, bool blend, float opacity = 1.f) {
         if (full() || id <= 0) return;
         auto key = makeKey(role, id, x, y, rot);
         if (seen.count(key)) return;
         seen.insert(key);
-        out.push_back({ role, id, x, y, rot, sx, sy, blend });
+        out.push_back({ role, id, x, y, rot, sx, sy, blend, opacity });
     };
 
     auto const density = static_cast<std::uint32_t>(std::clamp(opt.density, 0, 100));
@@ -175,48 +177,45 @@ inline std::vector<Piece> plan(
         bool botOpen = (j > 0) && !hasSolid(i, j - 1);
         bool leftOpen = !hasSolid(i - 1, j);
         bool rightOpen = !hasSolid(i + 1, j);
+        bool exposed = topOpen || botOpen || leftOpen || rightOpen;
 
-        // 1. Base fill
-        if (opt.fill) {
-            push(Role::Fill, opt.ids.fillId, cx, cy, 0.f, 1.f, 1.f, false);
+        auto n = noise(opt.seed, i, j, 17);
+
+        // 1. Base (outer shell + darker inner fill)
+        if (opt.outerBase) {
+            push(Role::OuterBase, opt.ids.outerBaseId, cx, cy, 0.f, 1.f, 1.f, false, 1.f);
+        }
+        if (opt.innerBase && !exposed) {
+            push(Role::InnerBase, opt.ids.innerBaseId, cx, cy, 0.f, 0.75f, 0.75f, false, 1.f);
         }
 
-        // 2. Inner details
-        auto n = noise(opt.seed, i, j, 11);
-        if (opt.innerDetail) {
+        // 2. Clean outer trim lines on exposed faces
+        if (opt.lineTrim) {
+            if (topOpen)   push(Role::LineTrim, opt.ids.lineId, cx, cy + 14.5f, 0.f,   1.f, 0.3f, true, 0.9f);
+            if (botOpen)   push(Role::LineTrim, opt.ids.lineId, cx, cy - 14.5f, 180.f, 1.f, 0.3f, true, 0.9f);
+            if (leftOpen)  push(Role::LineTrim, opt.ids.lineId, cx - 14.5f, cy, 270.f, 1.f, 0.3f, true, 0.9f);
+            if (rightOpen) push(Role::LineTrim, opt.ids.lineId, cx + 14.5f, cy, 90.f,  1.f, 0.3f, true, 0.9f);
+        }
+
+        // 3. Occasional accent blocks on exposed edges
+        if (opt.accentBlocks && exposed && density > 0 && (n % 100) < (density / 2u)) {
+            push(Role::AccentBlock, opt.ids.accentId, cx, cy, 0.f, 0.85f, 0.85f, true, 0.55f);
+        }
+
+        // 4. Three-tier low-opacity blended glow (0.6, 1.0, 1.8)
+        if (opt.glow && exposed) {
+            push(Role::GlowSmall, opt.ids.glowId, cx, cy, 0.f, 0.6f, 0.6f, true, 0.2f);
             if (density > 0 && (n % 100) < density) {
-                push(Role::InnerDetail, opt.ids.innerGearId, cx, cy, 0.f, 0.55f, 0.55f, false);
+                push(Role::GlowMid, opt.ids.glowId, cx, cy, 0.f, 1.0f, 1.0f, true, 0.2f);
             }
-            if (topOpen && leftOpen) {
-                push(Role::InnerDetail, opt.ids.innerSlopeId, cx - 6.f, cy + 6.f, 0.f, 0.45f, 0.45f, false);
+            if ((topOpen && leftOpen) || (topOpen && rightOpen)) {
+                push(Role::GlowLarge, opt.ids.glowId, cx, cy, 0.f, 1.8f, 1.8f, true, 0.2f);
             }
         }
 
-        // 3. Contrast outline (one Z-layer below thin outline)
-        if (opt.contrastOutline) {
-            if (topOpen)   push(Role::ContrastOutline, opt.ids.contrastOutlineId, cx, cy + 14.5f, 0.f,   1.f, 0.65f, false);
-            if (botOpen)   push(Role::ContrastOutline, opt.ids.contrastOutlineId, cx, cy - 14.5f, 180.f, 1.f, 0.65f, false);
-            if (leftOpen)  push(Role::ContrastOutline, opt.ids.contrastOutlineId, cx - 14.5f, cy, 270.f, 1.f, 0.65f, false);
-            if (rightOpen) push(Role::ContrastOutline, opt.ids.contrastOutlineId, cx + 14.5f, cy, 90.f,  1.f, 0.65f, false);
-        }
-
-        // 4. Thin bright outline
-        if (opt.thinOutline) {
-            if (topOpen)   push(Role::ThinOutline, opt.ids.thinOutlineId, cx, cy + 15.f, 0.f,   1.f, 0.25f, true);
-            if (botOpen)   push(Role::ThinOutline, opt.ids.thinOutlineId, cx, cy - 15.f, 180.f, 1.f, 0.25f, true);
-            if (leftOpen)  push(Role::ThinOutline, opt.ids.thinOutlineId, cx - 15.f, cy, 270.f, 1.f, 0.25f, true);
-            if (rightOpen) push(Role::ThinOutline, opt.ids.thinOutlineId, cx + 15.f, cy, 90.f,  1.f, 0.25f, true);
-        }
-
-        // 5. 3D extrusion offset
-        if (opt.extrude3D) {
-            if (rightOpen) push(Role::Extrude3D, opt.ids.extrudeId, cx + 16.f, cy - 6.f, 0.f, 0.35f, 0.95f, false);
-            if (botOpen)   push(Role::Extrude3D, opt.ids.extrudeId, cx + 6.f, cy - 16.f, 0.f, 0.95f, 0.35f, false);
-        }
-
-        // 6. Low-opacity glow on outer edges
-        if (opt.glow && (topOpen || leftOpen || rightOpen)) {
-            push(Role::Glow, opt.ids.glowId, cx, cy, 0.f, 1.25f, 1.25f, true);
+        // 5. Light details without over-decorating
+        if (opt.details && topOpen && density > 0 && ((n >> 3) % 100) < density) {
+            push(Role::Detail, opt.ids.detailId, cx, cy + 12.f, 0.f, 0.45f, 0.45f, true, 0.85f);
         }
     }
 
