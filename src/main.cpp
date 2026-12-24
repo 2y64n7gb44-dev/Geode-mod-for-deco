@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <random>
 #include <set>
 #include <string>
 #include <vector>
@@ -41,16 +42,17 @@ inline std::vector<Theme> const& themes() {
     return list;
 }
 
-enum class Role { Fill, Line, Glow, Detail, Back };
+enum class Role { Fill, Line, Glow, Detail, Back, Core, Aura, Far };
 
-struct Box { float left, bottom, right, top; bool solid, target; };
+struct Box { float left, bottom, right, top; bool solid, target, hazard = false; };
 
 // nx, ny: which way the piece faces. surface: the block face it must touch.
 struct Piece { Role role; int id; float x, y, rot, scale; int nx, ny; float surface; };
 
-struct Options { int theme = 0, density = 45, maxObjects = 6000; bool fill = true, glow = true; };
+struct Options { int theme = 0, density = 45, maxObjects = 6000; bool fill = true, glow = true, rich = true; };
 
 constexpr int FILL_ID = 211, LINE_ID = 468, GLOW_ID = 503;
+constexpr int CORE_ID = 467, ORB_ID = 1886;
 
 inline int cellOf(float v) { return static_cast<int>(std::floor(v / 30.f)); }
 
@@ -132,6 +134,30 @@ inline std::vector<Piece> plan(
         }
     }
 
+    // extra polish: block centres, spike auras, ground glow, distant shapes
+    if (opt.rich && !targets.empty()) {
+        for (auto const& cell : targets) {
+            int i = cell.first, j = cell.second;
+            if ((i + j) % 2 == 0)
+                add({ Role::Core, CORE_ID, i * 30.f + 15, j * 30.f + 15, 0, 0.5f, 0, 0, 0 });
+        }
+        for (auto const& b : boxes) {
+            if (!b.hazard || !b.target) continue;
+            int i = cellOf((b.left + b.right) / 2), j = cellOf((b.bottom + b.top) / 2);
+            if (!filled.count({ i * 30 + 15, j * 30 + 15 }))
+                add({ Role::Aura, ORB_ID, i * 30.f + 15, j * 30.f + 15, 0, 1, 0, 0, 0 });
+        }
+        int first = targets.begin()->first, last = targets.rbegin()->first;
+        for (int i = first - 5; i <= last + 5; ++i)
+            if (i >= 0 && !used.count({ i, 0 }))
+                add({ Role::Glow, GLOW_ID, i * 30.f + 15, 15, 0, 1, 0, 1, 0 });
+        for (int i = first; i <= last; i += 9) {
+            unsigned n = noise(i, 0, 21);
+            add({ Role::Far, theme.back[n % theme.back.size()], i * 30.f + 15,
+                  150.f + (n >> 8) % 5 * 30.f, 0, 2.f + (n >> 4) % 3 * 0.5f, 0, 0, 0 });
+        }
+    }
+
     // background shapes in the empty space
     if (!targets.empty()) {
         int maxJ = 0;
@@ -149,6 +175,41 @@ inline std::vector<Piece> plan(
                       0, 0.6f + ((n >> 8) % 7) * 0.1f, 0, 0, 0 });
             }
         }
+    }
+    return out;
+}
+
+struct Item { int id; float x, y; };
+
+// A simple cube layout for normal speed: spikes, platforms and two-step stairs,
+// with at least 7 empty blocks between obstacles.
+inline std::vector<Item> layout(int length, unsigned seed) {
+    std::mt19937 rng(seed);
+    std::vector<Item> out;
+    auto put = [&](int id, int i, int j) { out.push_back({ id, i * 30.f + 15, j * 30.f + 15 }); };
+    auto platform = [&](int from, int width, int height) {
+        for (int i = from; i < from + width; ++i)
+            for (int j = 0; j < height; ++j) put(1, i, j);
+    };
+
+    int x = 14;
+    while (x < length) {
+        int kind = static_cast<int>(rng() % 4);
+        if (kind < 2) {          // one or two spikes
+            for (int k = 0; k <= kind; ++k) put(8, x + k, 0);
+            x += kind + 1;
+        }
+        else if (kind == 2) {    // raised platform
+            int width = 5 + static_cast<int>(rng() % 3);
+            platform(x, width, 1);
+            x += width;
+        }
+        else {                   // two steps up
+            platform(x, 5, 1);
+            platform(x + 5, 5, 2);
+            x += 10;
+        }
+        x += 7 + static_cast<int>(rng() % 3);
     }
     return out;
 }
@@ -177,6 +238,9 @@ std::string objectString(deco::Piece const& p) {
     if (p.role == deco::Role::Glow) { color = 903; layer = 3; order = 0; }
     if (p.role == deco::Role::Detail) { color = 904; layer = 3; order = 2; }
     if (p.role == deco::Role::Back) { color = 905; layer = -3; order = 0; }
+    if (p.role == deco::Role::Core) { color = 904; order = 2; }
+    if (p.role == deco::Role::Aura) { color = 903; layer = 3; order = 0; }
+    if (p.role == deco::Role::Far) { color = 905; layer = -5; order = 0; }
 
     return fmt::format(
         "1,{},2,{:.2f},3,{:.2f},6,{:.0f},20,{},21,{},22,{},24,{},25,{},32,{:.2f},64,1,67,1,121,1;",
@@ -194,6 +258,7 @@ class $modify(DecoEditorUI, EditorUI) {
     struct Fields {
         std::vector<Ref<GameObject>> made;
         std::vector<Ref<GameObject>> triggers;
+        std::vector<Ref<GameObject>> layout;
     };
 
     bool init(LevelEditorLayer* editorLayer) {
@@ -208,10 +273,11 @@ class $modify(DecoEditorUI, EditorUI) {
             item->setPosition({ x, 0.f });
             menu->addChild(item);
         };
-        button("Decorate", -90.f, menu_selector(DecoEditorUI::onDecorate));
-        button("Theme", -28.f, menu_selector(DecoEditorUI::onTheme));
-        button("Remove", 30.f, menu_selector(DecoEditorUI::onClear));
-        button("Options", 92.f, menu_selector(DecoEditorUI::onOptions));
+        button("Gen", -130.f, menu_selector(DecoEditorUI::onGenerate));
+        button("Decorate", -70.f, menu_selector(DecoEditorUI::onDecorate));
+        button("Theme", -5.f, menu_selector(DecoEditorUI::onTheme));
+        button("Remove", 58.f, menu_selector(DecoEditorUI::onClear));
+        button("Options", 125.f, menu_selector(DecoEditorUI::onOptions));
 
         auto size = CCDirector::get()->getWinSize();
         menu->setPosition({ size.width / 2.f, size.height - 48.f });
@@ -277,6 +343,32 @@ class $modify(DecoEditorUI, EditorUI) {
         }
     }
 
+    void onGenerate(CCObject*) {
+        this->deselectAll();
+        // replace whatever Gen made last time, along with its decoration
+        if (!m_fields->layout.empty()) {
+            this->erase(m_fields->layout);
+            this->erase(m_fields->made);
+            this->erase(m_fields->triggers);
+        }
+        for (auto object : CCArrayExt<GameObject*>(m_editorLayer->m_objects)) {
+            if (object->m_objectType == GameObjectType::Solid
+                || object->m_objectType == GameObjectType::Hazard) {
+                this->updateButtons();
+                notify("Gen needs an empty level");
+                return;
+            }
+        }
+
+        std::random_device random;
+        for (auto const& item : deco::layout(number("layout-length"), random())) {
+            auto text = fmt::format("1,{},2,{},3,{};", item.id, item.x, item.y);
+            if (auto object = this->spawn(text)) m_fields->layout.push_back(object);
+        }
+        this->updateButtons();
+        notify("Layout made. Playtest it, then Decorate");
+    }
+
     void onDecorate(CCObject*) {
         std::set<GameObject*> selected;
         if (auto array = this->getSelectedObjects()) {
@@ -290,9 +382,10 @@ class $modify(DecoEditorUI, EditorUI) {
             boxes.push_back({
                 rect.getMinX(), rect.getMinY() - GROUND, rect.getMaxX(), rect.getMaxY() - GROUND,
                 object->m_objectType == GameObjectType::Solid,
-                selected.empty() || selected.count(object) > 0
+                selected.empty() || selected.count(object) > 0,
+                object->m_objectType == GameObjectType::Hazard
             });
-            if (object->m_objectID == deco::FILL_ID) {
+            if (object->m_objectID == deco::FILL_ID || object->m_objectID == deco::ORB_ID) {
                 filled.insert({
                     static_cast<int>(std::lround(object->getPositionX())),
                     static_cast<int>(std::lround(object->getPositionY() - GROUND))
@@ -306,6 +399,7 @@ class $modify(DecoEditorUI, EditorUI) {
         opt.maxObjects = number("max-objects");
         opt.fill = Mod::get()->getSettingValue<bool>("fill");
         opt.glow = Mod::get()->getSettingValue<bool>("glow");
+        opt.rich = Mod::get()->getSettingValue<bool>("rich");
 
         auto pieces = deco::plan(boxes, filled, opt);
         if (pieces.empty()) {
